@@ -141,7 +141,7 @@ func all_ready() -> bool:
 	return true
 
 ## Host only: choose seeker, tasks and exit, then load the match everywhere.
-func host_start_match() -> void:
+func host_start_match(opts := {}) -> void:
 	if not multiplayer.is_server():
 		return
 	var ids := roster.keys()
@@ -151,6 +151,7 @@ func host_start_match() -> void:
 	var pool := ["power", "server", "radio", "security", "generator"]
 	pool.shuffle()
 	var cfg := {"seed": rng.randi(), "seeker": seeker, "tasks": pool.slice(0, 3), "exit": ["exit_main", "exit_courtyard", "exit_gym"][rng.randi() % 3]}
+	cfg.merge(opts, true)
 	_start.rpc(cfg)
 
 @rpc("authority", "call_local", "reliable")

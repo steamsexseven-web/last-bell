@@ -29,6 +29,7 @@ var solo := false
 # host-only state
 var _captures := {}          # seeker id -> {target, t}
 var _holds := {}             # task_id -> peer id
+var _hold_far := {}          # task_id -> seconds the holder was out of range
 var _sync_t := 0.0
 var _event_t := 20.0
 var _flicker: Array = []
@@ -40,6 +41,7 @@ func _ready() -> void:
 	if cfg.is_empty():
 		cfg = {"seed": randi(), "seeker": 0, "tasks": ["power", "server", "radio"], "exit": "exit_main"}
 	solo = int(cfg["seeker"]) == 0
+	time_left = float(cfg.get("prep", PREP_TIME))
 	_environment()
 	builder = SchoolBuilder.new()
 	builder.build(self, int(cfg["seed"]))
@@ -350,6 +352,7 @@ func _task_req(task_id: String, pressed: bool) -> void:
 		return
 	if pressed:
 		_holds[task_id] = sid
+		_hold_far[task_id] = 0.0
 	elif _holds.get(task_id, 0) == sid:
 		_holds.erase(task_id)
 		_task_progress.rpc(task_id, tasks[task_id].progress, false)
@@ -358,10 +361,18 @@ func _host_tasks(delta: float) -> void:
 	for task_id in _holds.keys():
 		var st = tasks[task_id]
 		var p = players.get(_holds[task_id])
-		if p == null or not p.alive or p.global_position.distance_to(st.global_position) > 2.6 or phase == "end":
+		if p == null or not p.alive or phase == "end":
 			_holds.erase(task_id)
 			_task_progress.rpc(task_id, st.progress, false)
 			continue
+		# Positions arrive 15x/s, so tolerate short desync before cancelling a hold.
+		if p.global_position.distance_to(st.global_position) > 2.6:
+			_hold_far[task_id] = _hold_far.get(task_id, 0.0) + delta
+			if _hold_far[task_id] > 0.6:
+				_holds.erase(task_id)
+				_task_progress.rpc(task_id, st.progress, false)
+			continue
+		_hold_far[task_id] = 0.0
 		st.progress = min(1.0, st.progress + delta / st.duration)
 		_task_progress.rpc(task_id, st.progress, true)
 		if st.progress >= 1.0:
